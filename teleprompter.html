@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Teleprompter</title>
+<style>
+:root{color-scheme:dark;--bg:#090d12;--panel:#111923;--line:#263443;--accent:#56d6b0;--muted:#9aabba}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f3f7fa;font-family:Inter,system-ui,Arial,sans-serif}
+.app{max-width:1100px;margin:auto;padding:22px;display:grid;gap:16px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px}h1{font-size:20px;margin:0} .tag{color:var(--accent);font-size:12px;letter-spacing:.12em;text-transform:uppercase}
+.layout{display:grid;grid-template-columns:330px 1fr;gap:16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px}
+label{display:flex;justify-content:space-between;gap:10px;color:#d9e3eb;font-size:13px;margin:16px 0 8px}
+textarea{width:100%;min-height:250px;resize:vertical;background:#0b121a;border:1px solid var(--line);border-radius:10px;padding:12px;color:#f3f7fa;font:14px/1.6 inherit;outline:none}
+input[type=range]{width:100%;accent-color:var(--accent)}button{border:1px solid var(--line);background:#1a2733;color:#f4f8fb;border-radius:10px;padding:11px 14px;font-weight:650;cursor:pointer}
+button.primary{background:var(--accent);color:#062018;border-color:var(--accent)}button:disabled{opacity:.45;cursor:not-allowed}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.hint{color:var(--muted);font-size:12px;line-height:1.5;margin-top:12px}
+.screen{min-height:570px;display:flex;flex-direction:column;background:#05080c;border:1px solid #263443;border-radius:16px;overflow:hidden}
+.screen-top{padding:12px 16px;border-bottom:1px solid #202b36;display:flex;justify-content:space-between;color:var(--muted);font-size:12px}
+.viewport{position:relative;flex:1;height:510px;overflow:hidden;padding:0 9%;mask-image:linear-gradient(transparent,#000 12%,#000 88%,transparent)}
+.guide{position:absolute;left:0;right:0;top:50%;border-top:1px solid #56d6b055;pointer-events:none}
+#script{position:absolute;left:9%;right:9%;top:100%;white-space:pre-wrap;text-align:center;font-weight:700;line-height:1.45;transform:translateY(0);will-change:transform}
+.screen-bottom{padding:10px 16px;border-top:1px solid #202b36;color:var(--muted);font-size:12px;display:flex;justify-content:space-between}
+.mirror #script{transform:scaleX(-1)}.mirror{direction:ltr}
+@media(max-width:760px){.app{padding:14px}.layout{grid-template-columns:1fr}.screen{min-height:440px}.viewport{height:390px;flex:none}header{align-items:flex-start;flex-direction:column}}
+</style>
+</head>
+<body>
+<div class="app">
+<header><div><div class="tag">Studio tools</div><h1>Teleprompter</h1></div><div class="tag">Baca dengan nyaman · Atur sesuai kebutuhan</div></header>
+<div class="layout">
+<section class="panel">
+<label for="content">Naskah <span id="chars">0 karakter</span></label>
+<textarea id="content" placeholder="Tempel atau ketik naskah kamu di sini...">Halo semuanya! Selamat datang.
+
+Hari ini kita akan membahas sesuatu yang menarik. Dengan teleprompter ini, kamu bisa membaca naskah dengan nyaman sambil berbicara ke kamera.
+
+Atur ukuran teks dan kecepatan sesuai kebutuhanmu. Selamat mencoba!</textarea>
+<label for="speed">Kecepatan <strong><span id="speedVal">3</span> / 10</strong></label>
+<input id="speed" type="range" min="1" max="10" value="3">
+<label for="fontSize">Ukuran teks <strong><span id="fontVal">42</span> px</strong></label>
+<input id="fontSize" type="range" min="20" max="80" value="42">
+<label for="lineHeight">Jarak antarbaris <strong><span id="lineVal">1.45</span></strong></label>
+<input id="lineHeight" type="range" min="1" max="2" step=".05" value="1.45">
+<div class="actions">
+<button class="primary" id="play">▶ Mulai</button><button id="reset">↺ Ulangi</button><button id="mirror">⇄ Mirror</button>
+</div>
+<div class="actions"><button id="fullscreen">⛶ Fullscreen</button><button id="clear">Bersihkan</button></div>
+<p class="hint">Tips: aktifkan Fullscreen saat merekam. Gunakan Mirror jika membaca melalui teleprompter dengan cermin. Scroll akan berhenti otomatis di akhir naskah.</p>
+</section>
+<section class="screen" id="screen">
+<div class="screen-top"><span>LIVE PREVIEW</span><span id="status">SIAP</span></div>
+<div class="viewport" id="viewport"><div class="guide"></div><div id="script"></div></div>
+<div class="screen-bottom"><span>TELEPROMPTER</span><span id="progress">0%</span></div>
+</section>
+</div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+let running=false,raf=null,last=0,offset=0,duration=0;
+function render(){
+ const t=$('content').value;
+ $('script').textContent=t;
+ $('chars').textContent=t.length.toLocaleString('id-ID')+' karakter';
+ $('script').style.fontSize=$('fontSize').value+'px';
+ $('script').style.lineHeight=$('lineHeight').value;
+ $('speedVal').textContent=$('speed').value;
+ $('fontVal').textContent=$('fontSize').value;
+ $('lineVal').textContent=$('lineHeight').value;
+ reset(false);
+}
+function reset(stop=true){
+ if(stop) pause();
+ offset=0;$('script').style.top='100%';$('script').style.transform='translateY(0)';
+ $('progress').textContent='0%';
+}
+function pause(){
+ running=false;if(raf)cancelAnimationFrame(raf);raf=null;
+ $('play').textContent='▶ Mulai';$('status').textContent='DIJEDA';
+}
+function tick(ts){
+ if(!running)return;
+ if(!last)last=ts;
+ const dt=Math.min((ts-last)/1000,.05);last=ts;
+ const speed=Number($('speed').value);
+ offset+=dt*(speed*15+5);
+ $('script').style.top=`calc(100% - ${offset}px)`;
+ const total=$('script').scrollHeight+$('viewport').clientHeight;
+ const pct=Math.min(100,Math.round(offset/total*100));
+ $('progress').textContent=pct+'%';
+ if(offset>total){pause();$('status').textContent='SELESAI';return}
+ raf=requestAnimationFrame(tick);
+}
+$('play').onclick=()=>{
+ if(running){pause();return}
+ if(offset>=$('script').scrollHeight+$('viewport').clientHeight)reset(false);
+ running=true;last=0;$('play').textContent='Ⅱ Jeda';$('status').textContent='BERJALAN';
+ raf=requestAnimationFrame(tick);
+};
+$('reset').onclick=()=>{reset();$('status').textContent='SIAP'};
+$('content').addEventListener('input',render);
+['speed','fontSize','lineHeight'].forEach(id=>$(id).addEventListener('input',()=>{
+ $('speedVal').textContent=$('speed').value;$('fontVal').textContent=$('fontSize').value;$('lineVal').textContent=$('lineHeight').value;
+ $('script').style.fontSize=$('fontSize').value+'px';$('script').style.lineHeight=$('lineHeight').value;
+}));
+$('mirror').onclick=()=>{$('screen').classList.toggle('mirror');$('mirror').textContent=$('screen').classList.contains('mirror')?'⇄ Mirror: ON':'⇄ Mirror'};
+$('fullscreen').onclick=async()=>{try{if(!document.fullscreenElement)await $('screen').requestFullscreen();else await document.exitFullscreen()}catch(e){}};
+$('clear').onclick=()=>{$('content').value='';render()};
+render();
+</script>
+</body>
+</html>
